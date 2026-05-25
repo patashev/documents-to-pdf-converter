@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Converter</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 60px auto;
+            padding: 20px;
+        }
+
+        h1 {
+            margin-bottom: 30px;
+        }
+
+        form {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        button {
+            width: 200px;
+            padding: 12px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        #status {
+            margin-top: 20px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+<h1>Office to PDF Converter</h1>
+
+<form id="uploadForm">
+    <input type="file" id="fileInput" required />
+    <button type="submit">Convert to PDF</button>
+</form>
+
+<div id="status"></div>
+
+<script>
+
+const form = document.getElementById("uploadForm");
+const status = document.getElementById("status");
+
+
+form.addEventListener("submit", async (e) => {
+
+    e.preventDefault();
+
+    const fileInput = document.getElementById("fileInput");
+
+    if (!fileInput.files.length) {
+        return;
+    }
+
+    const file = fileInput.files[0];
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    status.innerText = "Uploading and converting...";
+
+    try {
+
+        const response = await fetch("/convert", {
+            method: "POST",
+            body: formData
+        });
+
+        if (!response.ok) {
+            const errorText = await response.text();
+            throw new Error(errorText);
+        }
+
+        const blob = await response.blob();
+
+        const url = window.URL.createObjectURL(blob);
+
+        const a = document.createElement("a");
+
+        a.href = url;
+
+        const pdfName =
+            file.name.replace(/\.[^/.]+$/, "") + ".pdf";
+
+        a.download = pdfName;
+
+        document.body.appendChild(a);
+
+        a.click();
+
+        a.remove();
+
+        window.URL.revokeObjectURL(url);
+
+        status.innerText = "Conversion complete.";
+
+    } catch (err) {
+
+        console.error(err);
+
+        status.innerText = err.message;
+    }
+
+});
+</script>
+
+</body>
+</html>

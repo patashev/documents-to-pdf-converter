@@ -1,0 +1,253 @@
+
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: pdf-converter
+  namespace: qa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pdf-converter
+  template:
+    metadata:
+      labels:
+        app: pdf-converter
+      annotations:
+        kubectl.kubernetes.io/restartedAt: '2026-05-25T07:46:47Z'
+    spec:
+      volumes:
+        - name: onlyoffice-config
+          configMap:
+            name: onlyoffice-config
+            defaultMode: 420
+      containers:
+        - name: redis
+          image: docker.io/library/redis:7
+          ports:
+            - containerPort: 6379
+              protocol: TCP
+          resources: {}
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          imagePullPolicy: IfNotPresent
+        - name: pdfconverter
+          image: docker.io/library/pdfconverter:latest
+          ports:
+            - containerPort: 8000
+              protocol: TCP
+            - containerPort: 9000
+              protocol: TCP
+          env:
+            - name: JWT_ENABLED
+              value: 'false'
+            - name: USE_UNAUTHORIZED_STORAGE
+              value: 'true'
+            - name: ALLOW_PRIVATE_IP_ADDRESS
+              value: 'true'
+            - name: ALLOW_META_IP_ADDRESS
+              value: 'true'
+            - name: CONVERT_TIMEOUT
+              value: '1800'
+            - name: ONLYOFFICE_URL
+              value: http://127.0.0.1:8000
+            - name: UPLOAD_DIR
+              value: /app/files/uploads
+            - name: OUTPUT_DIR
+              value: /app/files/output
+            - name: TEMP_DIR
+              value: /app/temp
+            - name: ENABLE_DOCX_NORMALIZATION
+              value: 'true'
+            - name: ENABLE_XLSX_NORMALIZATION
+              value: 'true'
+          resources:
+            limits:
+              cpu: '4'
+              memory: 7Gi
+            requests:
+              cpu: '2'
+              memory: 4Gi
+          volumeMounts:
+            - name: onlyoffice-config
+              mountPath: /etc/onlyoffice/documentserver/default.json
+              subPath: default.json
+            - name: onlyoffice-config
+              mountPath: /etc/onlyoffice/documentserver/nginx/includes/ds-common.conf
+              subPath: ds-common.conf
+            - name: onlyoffice-config
+              mountPath: /etc/onlyoffice/documentserver/nginx/includes/http-common.conf
+              subPath: http-common.conf
+            - name: onlyoffice-config
+              mountPath: /etc/nginx/includes/http-common.conf
+              subPath: http-common.conf
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          imagePullPolicy: Never
+      restartPolicy: Always
+      terminationGracePeriodSeconds: 30
+      dnsPolicy: ClusterFirst
+      securityContext: {}
+      schedulerName: default-scheduler
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 25%
+      maxSurge: 25%
+  revisionHistoryLimit: 10
+  progressDeadlineSeconds: 600
+
+---
+
+
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: onlyoffice-config
+  namespace: qa
+data:
+  default.json: "{\n\t\"statsd\": {\n\t\t\"useMetrics\": false,\n\t\t\"host\": \"localhost\",\n\t\t\"port\": \"8125\",\n\t\t\"prefix\": \"ds.\"\n\t},\n\t\"log\": {\n\t\t\"filePath\": \"\",\n\t\t\"options\": {\n\t\t\t\"replaceConsole\": true\n\t\t}\n\t},\n\t\"queue\": {\n\t\t\"type\": \"rabbitmq\",\n\t\t\"visibilityTimeout\": 300,\n\t\t\"retentionPeriod\": 900\n\t},\n\t\"storage\": {\n\t\t\"name\": \"storage-fs\",\n\t\t\"fs\": {\n\t\t\t\"folderPath\": \"\",\n\t\t\t\"urlExpires\": 900,\n\t\t\t\"secretString\": \"verysecretstring\"\n\t\t},\n\t\t\"region\": \"\",\n\t\t\"endpoint\": \"http://localhost/s3\",\n\t\t\"bucketName\": \"cache\",\n\t\t\"storageFolderName\": \"files\",\n\t\t\"cacheFolderName\": \"data\",\n\t\t\"urlExpires\": 604800,\n\t\t\"accessKeyId\": \"AKID\",\n\t\t\"secretAccessKey\": \"SECRET\",\n\t\t\"sslEnabled\": false,\n\t\t\"s3ForcePathStyle\": true,\n\t\t\"externalHost\": \"\"\n\t},\n\t\"rabbitmq\": {\n\t\t\"url\": \"amqp://guest:guest@localhost:5672\",\n\t\t\"socketOptions\": {},\n\t\t\"exchangepubsub\": \"ds.pubsub\",\n\t\t\"queueconverttask\": \"ds.converttask\",\n\t\t\"queueconvertresponse\": \"ds.convertresponse\",\n\t\t\"exchangeconvertdead\": \"ds.exchangeconvertdead\",\n\t\t\"queueconvertdead\": \"ds.convertdead\",\n\t\t\"queuedelayed\": \"ds.delayed\"\n\t},\n\t\"activemq\": {\n\t\t\"connectOptions\": {\n\t\t\t\"port\": 5672,\n\t\t\t\"host\": \"localhost\",\n\t\t\t\"reconnect\": false\n\t\t},\n\t\t\"queueconverttask\": \"ds.converttask\",\n\t\t\"queueconvertresponse\": \"ds.convertresponse\",\n\t\t\"queueconvertdead\": \"ActiveMQ.DLQ\",\n\t\t\"queuedelayed\": \"ds.delayed\",\n\t\t\"topicpubsub\": \"ds.pubsub\"\n\t},\n\t\"dnscache\": {\n\t\t\"enable\" : true,\n\t\t\"ttl\" : 300,\n\t\t\"cachesize\" : 1000\n\t},\n\t\"openpgpjs\": {\n\t\t\"config\": {\n\t\t},\n\t\t\"encrypt\": {\n\t\t\t\"passwords\": [\"verysecretstring\"]\n\t\t},\n\t\t\"decrypt\": {\n\t\t\t\"passwords\": [\"verysecretstring\"]\n\t\t}\n\t},\n\t\"bottleneck\": {\n\t\t\"getChanges\": {\n\t\t}\n\t},\n\t\"wopi\": {\n\t\t\"enable\": false,\n\t\t\"host\" : \"\",\n\t\t\"htmlTemplate\" : \"../../web-apps/apps/api/wopi\",\n\t\t\"wopiZone\" : \"external-http\",\n\t\t\"favIconUrlWord\" : \"/web-apps/apps/documenteditor/main/resources/img/favicon.ico\",\n\t\t\"favIconUrlCell\" : \"/web-apps/apps/spreadsheeteditor/main/resources/img/favicon.ico\",\n\t\t\"favIconUrlSlide\" : \"/web-apps/apps/presentationeditor/main/resources/img/favicon.ico\",\n\t\t\"fileInfoBlockList\" : [\"FileUrl\"],\n\t\t\"pdfView\": [\"pdf\", \"djvu\", \"xps\", \"oxps\"],\n\t\t\"wordView\": [\"doc\", \"dotx\", \"dotm\", \"dot\", \"fodt\", \"ott\", \"rtf\", \"mht\", \"mhtml\", \"html\", \"htm\", \"xml\", \"epub\", \"fb2\", \"sxw\", \"stw\", \"wps\", \"wpt\"],\n\t\t\"wordEdit\": [\"docx\", \"docm\", \"docxf\", \"oform\", \"odt\", \"txt\"],\n\t\t\"cellView\": [\"xls\", \"xlsb\", \"xltx\", \"xltm\", \"xlt\", \"fods\", \"ots\", \"sxc\", \"xml\", \"et\", \"ett\"],\n\t\t\"cellEdit\": [\"xlsx\", \"xlsm\", \"ods\", \"csv\"],\n\t\t\"slideView\": [\"ppt\", \"ppsx\", \"ppsm\", \"pps\", \"potx\", \"potm\", \"pot\", \"fodp\", \"otp\", \"sxi\", \"dps\", \"dpt\"],\n\t\t\"slideEdit\": [\"pptx\", \"pptm\", \"odp\"],\n\t\t\"publicKey\": \"BgIAAACkAABSU0ExAAgAAAEAAQD/NVqekFNi8X3p6Bvdlaxm0GGuggW5kKfVEQzPGuOkGVrz6DrOMNR+k7Pq8tONY+1NHgS6Z+v3959em78qclVDuQX77Tkml0xMHAQHN4sAHF9iQJS8gOBUKSVKaHD7Z8YXch6F212YSUSc8QphpDSHWVShU7rcUeLQsd/0pkflh5+um4YKEZhm4Mou3vstp5p12NeffyK1WFZF7q4jB7jclAslYKQsP82YY3DcRwu5Tl/+W0ifVcXze0mI7v1reJ12pKn8ifRiq+0q5oJST3TRSrvmjLg9Gt3ozhVIt2HUi3La7Qh40YOAUXm0g/hUq2BepeOp1C7WSvaOFHXe6Hqq\",\n\t\t\"modulus\": \"qnro3nUUjvZK1i7UqeOlXmCrVPiDtHlRgIPReAjt2nKL1GG3SBXO6N0aPbiM5rtK0XRPUoLmKu2rYvSJ/Kmkdp14a/3uiEl788VVn0hb/l9OuQtH3HBjmM0/LKRgJQuU3LgHI67uRVZYtSJ/n9fYdZqnLfveLsrgZpgRCoabrp+H5Uem9N+x0OJR3LpToVRZhzSkYQrxnERJmF3bhR5yF8Zn+3BoSiUpVOCAvJRAYl8cAIs3BwQcTEyXJjnt+wW5Q1VyKr+bXp/39+tnugQeTe1jjdPy6rOTftQwzjro81oZpOMazwwR1aeQuQWCrmHQZqyV3Rvo6X3xYlOQnlo1/w==\",\n\t\t\"exponent\": \"AQAB\",\n\t\t\"privateKey\": \"MIIEowIBAAKCAQEAqnro3nUUjvZK1i7UqeOlXmCrVPiDtHlRgIPReAjt2nKL1GG3SBXO6N0aPbiM5rtK0XRPUoLmKu2rYvSJ/Kmkdp14a/3uiEl788VVn0hb/l9OuQtH3HBjmM0/LKRgJQuU3LgHI67uRVZYtSJ/n9fYdZqnLfveLsrgZpgRCoabrp+H5Uem9N+x0OJR3LpToVRZhzSkYQrxnERJmF3bhR5yF8Zn+3BoSiUpVOCAvJRAYl8cAIs3BwQcTEyXJjnt+wW5Q1VyKr+bXp/39+tnugQeTe1jjdPy6rOTftQwzjro81oZpOMazwwR1aeQuQWCrmHQZqyV3Rvo6X3xYlOQnlo1/wIDAQABAoIBAQCKtUSBs8tNYrGTQTlBHXrwpkDg+u7WSZt5sEcfnkxA39BLtlHU8gGO0E9Ihr8GAL+oWjUsEltJ9GTtN8CJ9lFdPVS8sTiCZR/YQOggmFRZTJyVzMrkXgF7Uwwiu3+KxLiTOZx9eRhfDBlTD8W9fXaegX2i2Xp2ohUhBHthEBLdaZTWFi5Sid/Y0dDzBeP6UIJorZ5D+1ybaeIVHjndpwNsIEUGUxPFLrkeiU8Rm4MJ9ahxfywcP7DjQoPGY9Ge5cBhpxfzERWf732wUD6o3+L9tvOBU00CLVjULbGZKTVE2FJMyXK9jr6Zor9Mkhomp6/8Agkr9rp+TPyelFGYEz8hAoGBAOEc09CrL3eYBkhNEcaMQzxBLvOGpg8kaDX5SaArHfl9+U9yzRqss4ARECanp9HuHfjMQo7iejao0ngDjL7BNMSaH74QlSsPOY2iOm8Qvx8/zb7g4h9r1zLjFZb3mpSA4snRZvvdiZ9ugbuVPmhXnDzRRMg45MibJeeOTJNylofRAoGBAMHfF/WutqKDoX25qZo9m74W4bttOj6oIDk1N4/c6M1Z1v/aptYSE06bkWngj9P46kqjaay4hgMtzyGruc5aojPx5MHHf5bo14+Jv4NzYtR2llrUxO+UJX7aCfUYXI7RC93GUmhpeQ414j7SNAXec58d7e+ETw+6cHiAWO4uOSTPAoGATPq5qDLR4Zi4FUNdn8LZPyKfNqHF6YmupT5hIgd8kZO1jKiaYNPL8jBjkIRmjBBcaXcYD5p85nImvumf2J9jNxPpZOpwyC/Fo5xlVROp97qu1eY7DTmodntXJ6/2SXAlnZQhHmHsrPtyG752f+HtyJJbbgiem8cKWDu+DfHybfECgYBbSLo1WiBwgN4nHqZ3E48jgA6le5azLeKOTTpuKKwNFMIhEkj//t7MYn+jhLL0Mf3PSwZU50Vidc1To1IHkbFSGBGIFHFFEzl8QnXEZS4hr/y3o/teezj0c6HAn8nlDRUzRVBEDXWMdV6kCcGpCccTIrqHzpqTY0vV0UkOTQFnDQKBgAxSEhm/gtCYJIMCBe+KBJT9uECV5xDQopTTjsGOkd4306EN2dyPOIlAfwM6K/0qWisa0Ei5i8TbRRuBeTTdLEYLqXCJ7fj5tdD1begBdSVtHQ2WHqzPJSuImTkFi9NXxd1XUyZFM3y6YQvlssSuL7QSxUIEtZHnrJTt3QDd10dj\",\n\t\t\"publicKeyOld\": \"BgIAAACkAABSU0ExAAgAAAEAAQD/NVqekFNi8X3p6Bvdlaxm0GGuggW5kKfVEQzPGuOkGVrz6DrOMNR+k7Pq8tONY+1NHgS6Z+v3959em78qclVDuQX77Tkml0xMHAQHN4sAHF9iQJS8gOBUKSVKaHD7Z8YXch6F212YSUSc8QphpDSHWVShU7rcUeLQsd/0pkflh5+um4YKEZhm4Mou3vstp5p12NeffyK1WFZF7q4jB7jclAslYKQsP82YY3DcRwu5Tl/+W0ifVcXze0mI7v1reJ12pKn8ifRiq+0q5oJST3TRSrvmjLg9Gt3ozhVIt2HUi3La7Qh40YOAUXm0g/hUq2BepeOp1C7WSvaOFHXe6Hqq\",\n\t\t\"modulusOld\": \"qnro3nUUjvZK1i7UqeOlXmCrVPiDtHlRgIPReAjt2nKL1GG3SBXO6N0aPbiM5rtK0XRPUoLmKu2rYvSJ/Kmkdp14a/3uiEl788VVn0hb/l9OuQtH3HBjmM0/LKRgJQuU3LgHI67uRVZYtSJ/n9fYdZqnLfveLsrgZpgRCoabrp+H5Uem9N+x0OJR3LpToVRZhzSkYQrxnERJmF3bhR5yF8Zn+3BoSiUpVOCAvJRAYl8cAIs3BwQcTEyXJjnt+wW5Q1VyKr+bXp/39+tnugQeTe1jjdPy6rOTftQwzjro81oZpOMazwwR1aeQuQWCrmHQZqyV3Rvo6X3xYlOQnlo1/w==\",\n\t\t\"exponentOld\": \"AQAB\",\n\t\t\"privateKeyOld\": \"MIIEowIBAAKCAQEAqnro3nUUjvZK1i7UqeOlXmCrVPiDtHlRgIPReAjt2nKL1GG3SBXO6N0aPbiM5rtK0XRPUoLmKu2rYvSJ/Kmkdp14a/3uiEl788VVn0hb/l9OuQtH3HBjmM0/LKRgJQuU3LgHI67uRVZYtSJ/n9fYdZqnLfveLsrgZpgRCoabrp+H5Uem9N+x0OJR3LpToVRZhzSkYQrxnERJmF3bhR5yF8Zn+3BoSiUpVOCAvJRAYl8cAIs3BwQcTEyXJjnt+wW5Q1VyKr+bXp/39+tnugQeTe1jjdPy6rOTftQwzjro81oZpOMazwwR1aeQuQWCrmHQZqyV3Rvo6X3xYlOQnlo1/wIDAQABAoIBAQCKtUSBs8tNYrGTQTlBHXrwpkDg+u7WSZt5sEcfnkxA39BLtlHU8gGO0E9Ihr8GAL+oWjUsEltJ9GTtN8CJ9lFdPVS8sTiCZR/YQOggmFRZTJyVzMrkXgF7Uwwiu3+KxLiTOZx9eRhfDBlTD8W9fXaegX2i2Xp2ohUhBHthEBLdaZTWFi5Sid/Y0dDzBeP6UIJorZ5D+1ybaeIVHjndpwNsIEUGUxPFLrkeiU8Rm4MJ9ahxfywcP7DjQoPGY9Ge5cBhpxfzERWf732wUD6o3+L9tvOBU00CLVjULbGZKTVE2FJMyXK9jr6Zor9Mkhomp6/8Agkr9rp+TPyelFGYEz8hAoGBAOEc09CrL3eYBkhNEcaMQzxBLvOGpg8kaDX5SaArHfl9+U9yzRqss4ARECanp9HuHfjMQo7iejao0ngDjL7BNMSaH74QlSsPOY2iOm8Qvx8/zb7g4h9r1zLjFZb3mpSA4snRZvvdiZ9ugbuVPmhXnDzRRMg45MibJeeOTJNylofRAoGBAMHfF/WutqKDoX25qZo9m74W4bttOj6oIDk1N4/c6M1Z1v/aptYSE06bkWngj9P46kqjaay4hgMtzyGruc5aojPx5MHHf5bo14+Jv4NzYtR2llrUxO+UJX7aCfUYXI7RC93GUmhpeQ414j7SNAXec58d7e+ETw+6cHiAWO4uOSTPAoGATPq5qDLR4Zi4FUNdn8LZPyKfNqHF6YmupT5hIgd8kZO1jKiaYNPL8jBjkIRmjBBcaXcYD5p85nImvumf2J9jNxPpZOpwyC/Fo5xlVROp97qu1eY7DTmodntXJ6/2SXAlnZQhHmHsrPtyG752f+HtyJJbbgiem8cKWDu+DfHybfECgYBbSLo1WiBwgN4nHqZ3E48jgA6le5azLeKOTTpuKKwNFMIhEkj//t7MYn+jhLL0Mf3PSwZU50Vidc1To1IHkbFSGBGIFHFFEzl8QnXEZS4hr/y3o/teezj0c6HAn8nlDRUzRVBEDXWMdV6kCcGpCccTIrqHzpqTY0vV0UkOTQFnDQKBgAxSEhm/gtCYJIMCBe+KBJT9uECV5xDQopTTjsGOkd4306EN2dyPOIlAfwM6K/0qWisa0Ei5i8TbRRuBeTTdLEYLqXCJ7fj5tdD1begBdSVtHQ2WHqzPJSuImTkFi9NXxd1XUyZFM3y6YQvlssSuL7QSxUIEtZHnrJTt3QDd10dj\",\n\t\t\"refreshLockInterval\": \"10m\",\n\t\t\"dummy\" : {\n\t\t\t\"enable\": true,\n\t\t\t\"sampleFilePath\": \"\"\n\t\t}\n\t},\n\t\"tenants\": {\n\t\t\"baseDir\": \"\",\n\t\t\"baseDomain\": \"\",\n\t\t\"filenameConfig\": \"config.json\",\n\t\t\"filenameSecret\": \"secret.key\",\n\t\t\"filenameLicense\": \"license.lic\",\n\t\t\"defaultTenant\": \"localhost\",\n\t\t\"cache\" : {\n\t\t\t\"stdTTL\": 300,\n\t\t\t\"checkperiod\": 60,\n\t\t\t\"useClones\": false\n\t\t}\n\t},\n\t\"services\": {\n\t\t\"CoAuthoring\": {\n\t\t\t\"server\": {\n\t\t\t\t\"port\": 8000,\n\t\t\t\t\"workerpercpu\": 1,\n\t\t\t\t\"mode\": \"development\",\n\t\t\t\t\"limits_tempfile_upload\": 104857600,\n\t\t\t\t\"limits_image_size\": 26214400,\n\t\t\t\t\"limits_image_download_timeout\": {\n\t\t\t\t\t\"connectionAndInactivity\": \"2m\",\n\t\t\t\t\t\"wholeCycle\": \"2m\"\n\t\t\t\t},\n\t\t\t\t\"callbackRequestTimeout\": {\n\t\t\t\t\t\"connectionAndInactivity\": \"10m\",\n\t\t\t\t\t\"wholeCycle\": \"10m\"\n\t\t\t\t},\n\t\t\t\t\"healthcheckfilepath\": \"../public/healthcheck.docx\",\n\t\t\t\t\"savetimeoutdelay\": 5000,\n\t\t\t\t\"edit_singleton\": false,\n\t\t\t\t\"forgottenfiles\": \"forgotten\",\n\t\t\t\t\"forgottenfilesname\": \"output\",\n\t\t\t\t\"maxRequestChanges\": 20000,\n\t\t\t\t\"openProtectedFile\": true,\n\t\t\t\t\"isAnonymousSupport\": true,\n\t\t\t\t\"editorDataStorage\": \"editorDataMemory\",\n\t\t\t\t\"assemblyFormatAsOrigin\": true,\n\t\t\t\t\"newFileTemplate\" : \"../../document-templates/new\",\n\t\t\t\t\"downloadFileAllowExt\": [\"pdf\", \"xlsx\"],\n\t\t\t\t\"tokenRequiredParams\": true,\n\t\t\t\t\"allowPrivateIPAddressForSignedRequests\": true\n\t\t\t},\n\t\t\t\"requestDefaults\": {\n\t\t\t\t\"headers\": {\n\t\t\t\t\t\"User-Agent\": \"Node.js/6.13\",\n\t\t\t\t\t\"Connection\": \"Keep-Alive\"\n\t\t\t\t},\n\t\t\t\t\"gzip\": true,\n\t\t\t\t\"rejectUnauthorized\": true\n\t\t\t},\n\t\t\t\"autoAssembly\": {\n\t\t\t\t\"enable\": false,\n\t\t\t\t\"interval\": \"5m\",\n\t\t\t\t\"step\": \"1m\"\n\t\t\t},\n\t\t\t\"utils\": {\n\t\t\t\t\"utils_common_fontdir\": \"null\",\n\t\t\t\t\"utils_fonts_search_patterns\": \"*.ttf;*.ttc;*.otf\",\n\t\t\t\t\"limits_image_types_upload\": \"jpg;jpeg;jpe;png;gif;bmp;svg\"\n\t\t\t},\n\t\t\t\"sql\": {\n\t\t\t\t\"type\": \"postgres\",\n\t\t\t\t\"tableChanges\": \"doc_changes\",\n\t\t\t\t\"tableResult\": \"task_result\",\n\t\t\t\t\"dbHost\": \"localhost\",\n\t\t\t\t\"dbPort\": 5432,\n\t\t\t\t\"dbName\": \"onlyoffice\",\n\t\t\t\t\"dbUser\": \"onlyoffice\",\n\t\t\t\t\"dbPass\": \"onlyoffice\",\n\t\t\t\t\"charset\": \"utf8\",\n\t\t\t\t\"connectionlimit\": 10,\n\t\t\t\t\"max_allowed_packet\": 1048575,\n\t\t\t\t\"pgPoolExtraOptions\": {},\n\t\t\t\t\"damengExtraOptions\": {},\n\t\t\t\t\"oracleExtraOptions\": {},\n\t\t\t\t\"msSqlExtraOptions\": {\n\t\t\t\t\t\"options\": {\n\t\t\t\t\t\t\"encrypt\": false,\n\t\t\t\t\t\t\"trustServerCertificate\": true\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t},\n\t\t\t\"redis\": {\n\t\t\t\t\"name\": \"redis\",\n\t\t\t\t\"prefix\": \"ds:\",\n\t\t\t\t\"host\": \"127.0.0.1\",\n\t\t\t\t\"port\": 6379,\n\t\t\t\t\"options\": {},\n\t\t\t\t\"optionsCluster\": {},\n\t\t\t\t\"iooptions\": {},\n\t\t\t\t\"iooptionsClusterNodes\": [\n\t\t\t\t],\n\t\t\t\t\"iooptionsClusterOptions\": {}\n\t\t\t},\n\t\t\t\"pubsub\": {\n\t\t\t\t\"maxChanges\": 1000\n\t\t\t},\n\t\t\t\"expire\": {\n\t\t\t\t\"saveLock\": 60,\n\t\t\t\t\"presence\": 300,\n\t\t\t\t\"locks\": 604800,\n\t\t\t\t\"changeindex\": 86400,\n\t\t\t\t\"lockDoc\": 30,\n\t\t\t\t\"message\": 86400,\n\t\t\t\t\"lastsave\": 604800,\n\t\t\t\t\"forcesave\": 604800,\n\t\t\t\t\"forcesaveLock\": 5000,\n\t\t\t\t\"saved\": 3600,\n\t\t\t\t\"documentsCron\": \"0 */2 * * * *\",\n\t\t\t\t\"files\": 86400,\n\t\t\t\t\"filesCron\": \"00 00 */1 * * *\",\n\t\t\t\t\"filesremovedatonce\": 100,\n\t\t\t\t\"sessionidle\": \"1h\",\n\t\t\t\t\"sessionabsolute\": \"30d\",\n\t\t\t\t\"sessionclosecommand\": \"2m\",\n\t\t\t\t\"pemStdTTL\": \"1h\",\n\t\t\t\t\"pemCheckPeriod\": \"10m\",\n\t\t\t\t\"updateVersionStatus\": \"5m\",\n\t\t\t\t\"monthUniqueUsers\": \"1y\"\n\t\t\t},\n\t\t\t\"ipfilter\": {\n\t\t\t\t\"rules\": [{\"address\": \"*\", \"allowed\": true}],\n\t\t\t\t\"useforrequest\": false,\n\t\t\t\t\"errorcode\": 403\n\t\t\t},\n\t\t\t\"request-filtering-agent\" : {\n\t\t\t\t\"allowPrivateIPAddress\": false,\n\t\t\t\t\"allowMetaIPAddress\": false\n\t\t\t},\n\t\t\t\"secret\": {\n\t\t\t\t\"browser\": {\"string\": \"secret\", \"file\": \"\"},\n\t\t\t\t\"inbox\": {\"string\": \"secret\", \"file\": \"\"},\n\t\t\t\t\"outbox\": {\"string\": \"secret\", \"file\": \"\"},\n\t\t\t\t\"session\": {\"string\": \"secret\", \"file\": \"\"}\n\t\t\t},\n\t\t\t\"token\": {\n\t\t\t\t\"enable\": {\n\t\t\t\t\t\"browser\": false,\n\t\t\t\t\t\"request\": {\n\t\t\t\t\t\t\"inbox\": false,\n\t\t\t\t\t\t\"outbox\": false\n\t\t\t\t\t}\n\t\t\t\t},\n\t\t\t\t\"browser\": {\n\t\t\t\t\t\"secretFromInbox\": true\n\t\t\t\t},\n\t\t\t\t\"inbox\": {\n\t\t\t\t\t\"header\": \"Authorization\",\n\t\t\t\t\t\"prefix\": \"Bearer \",\n\t\t\t\t\t\"inBody\": false\n\t\t\t\t},\n\t\t\t\t\"outbox\": {\n\t\t\t\t\t\"header\": \"Authorization\",\n\t\t\t\t\t\"prefix\": \"Bearer \",\n\t\t\t\t\t\"algorithm\": \"HS256\",\n\t\t\t\t\t\"expires\": \"5m\",\n\t\t\t\t\t\"inBody\": false,\n\t\t\t\t\t\"urlExclusionRegex\": \"\"\n\t\t\t\t},\n\t\t\t\t\"session\": {\n\t\t\t\t\t\"algorithm\": \"HS256\",\n\t\t\t\t\t\"expires\": \"30d\"\n\t\t\t\t},\n\t\t\t\t\"verifyOptions\": {\n\t\t\t\t\t\"clockTolerance\": 60\n\t\t\t\t}\n\t\t\t},\n\t\t\t\"plugins\": {\n\t\t\t\t\"uri\": \"/sdkjs-plugins\",\n\t\t\t\t\"autostart\": []\n\t\t\t},\n\t\t\t\"themes\": {\n\t\t\t\t\"uri\": \"/web-apps/apps/common/main/resources/themes\"\n\t\t\t},\n\t\t\t\"editor\":{\n\t\t\t\t\"spellcheckerUrl\": \"\",\n\t\t\t\t\"reconnection\":{\n\t\t\t\t\t\"attempts\": 50,\n\t\t\t\t\t\"delay\": \"2s\"\n\t\t\t\t},\n\t\t\t\t\"binaryChanges\": false,\n\t\t\t\t\"websocketMaxPayloadSize\": \"1.5MB\",\n\t\t\t\t\"maxChangesSize\": \"0mb\"\n\t\t\t},\n\t\t\t\"sockjs\": {\n\t\t\t\t\"sockjs_url\": \"\",\n\t\t\t\t\"disable_cors\": true,\n\t\t\t\t\"websocket\": true\n\t\t\t},\n\t\t\t\"socketio\": {\n\t\t\t\t\"connection\": {\n\t\t\t\t\t\"path\": \"/doc/\",\n\t\t\t\t\t\"serveClient\": false,\n\t\t\t\t\t\"pingTimeout\": 20000,\n\t\t\t\t\t\"pingInterval\": 25000,\n\t\t\t\t\t\"maxHttpBufferSize\": 1e8\n\t\t\t\t}\n\t\t\t},\n\t\t\t\"callbackBackoffOptions\": {\n\t\t\t\t\"retries\": 0,\n\t\t\t\t\"timeout\":{\n\t\t\t\t\t\"factor\": 2,\n\t\t\t\t\t\"minTimeout\": 1000,\n\t\t\t\t\t\"maxTimeout\": 2147483647,\n\t\t\t\t\t\"randomize\": false\n\t\t\t\t},\n\t\t\t\t\"httpStatus\": \"429,500-599\"\n\t\t\t}\n\t\t}\n\t},\n\t\"license\" : {\n\t\t\"license_file\": \"\",\n\t\t\"warning_limit_percents\": 70,\n\t\t\"packageType\": 0\n\t},\n\t\"FileConverter\": {\n\t\t\"converter\": {\n\t\t\t\"maxDownloadBytes\": 524288000,\n\t\t\t\"downloadTimeout\": {\n\t\t\t\t\"connectionAndInactivity\": \"2m\",\n\t\t\t\t\"wholeCycle\": \"2m\"\n\t\t\t},\n\t\t\t\"downloadAttemptMaxCount\": 3,\n\t\t\t\"downloadAttemptDelay\": 1000,\n\t\t\t\"maxprocesscount\": 4,\n\t\t\t\"fontDir\": \"null\",\n\t\t\t\"presentationThemesDir\": \"null\",\n\t\t\t\"x2tPath\": \"null\",\n\t\t\t\"docbuilderPath\": \"null\",\n\t\t\t\"args\": \"\",\n\t\t\t\"spawnOptions\": {},\n\t\t\t\"errorfiles\": \"\",\n\t\t\t\"streamWriterBufferSize\": 8388608,\n\t\t\t\"maxRedeliveredCount\": 2,\n\t\t\t\"inputLimits\": [\n\t\t\t\t{\n\t\t\t\t\"type\": \"docx;dotx;docm;dotm\",\n\t\t\t\t\"zip\": {\n\t\t\t\t\t\"uncompressed\": \"500MB\",\n\t\t\t\t\t\"template\": \"*.xml\"\n\t\t\t\t}\n\t\t\t\t},\n\t\t\t\t{\n\t\t\t\t\"type\": \"xlsx;xltx;xlsm;xltm\",\n\t\t\t\t\"zip\": {\n\t\t\t\t\t\"uncompressed\": \"500MB\",\n\t\t\t\t\t\"template\": \"*.xml\"\n\t\t\t\t}\n\t\t\t\t},\n\t\t\t\t{\n\t\t\t\t\"type\": \"pptx;ppsx;potx;pptm;ppsm;potm\",\n\t\t\t\t\"zip\": {\n\t\t\t\t\t\"uncompressed\": \"500MB\",\n\t\t\t\t\t\"template\": \"*.xml\"\n\t\t\t\t}\n\t\t\t\t}\n\t\t\t]\n\t\t}\n\t}\n}\n"
+  ds-common.conf: |
+    ## Increase this if you want to upload large attachments
+    location /files/ {
+        proxy_pass http://127.0.0.1:9000/files/;
+    }
+
+    client_max_body_size 500m;
+
+    gzip on;
+    gzip_vary on;
+    gzip_types  text/plain
+                text/xml
+                text/css
+                text/csv
+                font/ttf
+                application/xml
+                application/javascript
+                application/x-javascript
+                application/json
+                application/octet-stream
+                application/x-font-ttf
+                application/rtf
+                application/wasm;
+
+    access_log off;
+    error_log /var/log/onlyoffice/documentserver/nginx.error.log;
+  http-common.conf: |
+    upstream docservice {
+      server localhost:8000 max_fails=0 fail_timeout=0s;
+    }
+
+    upstream example {
+      server localhost:3000;
+    }
+
+    map $http_host $this_host {
+        "" $host;
+        default $http_host;
+    }
+
+    map $http_cloudfront_forwarded_proto:$http_x_forwarded_proto $the_scheme {
+         default $scheme;
+         "~^https?:.*" $http_cloudfront_forwarded_proto;
+         "~^:https?$" $http_x_forwarded_proto;
+    }
+
+    map $http_x_forwarded_host $the_host {
+        default $http_x_forwarded_host;
+        "" $this_host;
+    }
+
+    map $http_upgrade $proxy_connection {
+      default upgrade;
+      "" close;
+    }
+
+    map $http_x_forwarded_prefix $the_prefix {
+        default $http_x_forwarded_prefix;
+    }
+
+
+
+    proxy_set_header Host $http_host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $proxy_connection;
+    proxy_set_header X-Forwarded-Host $the_host;
+    proxy_set_header X-Forwarded-Proto $the_scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+
+---
+
+
+
+---
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: onlyoffice-service
+  namespace: qa
+
+spec:
+  type: ClusterIP
+
+  selector:
+    app: pdf-converter
+
+  ports:
+    - name: onlyoffice
+      port: 80
+      targetPort: 80
+
+    - name: api
+      port: 9000
+      targetPort: 9000
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-service
+  namespace: qa
+
+spec:
+  selector:
+    app: pdf-converter
+
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+
+  type: ClusterIP
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pdf-converter-ingress
+  namespace: qa
+
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "200m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "1800"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
+
+spec:
+  ingressClassName: nginx
+
+  rules:
+
+    - host: api.local
+
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+
+            backend:
+              service:
+                name: onlyoffice-service
+                port:
+                  number: 9000

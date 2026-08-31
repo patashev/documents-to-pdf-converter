@@ -72,9 +72,13 @@ def normalize_excel_file(path):
     wb.save(path)
 
 
-@router.post("/convert")
+@router.post("/office")
+@router.post("/forms/libreoffice/convert")
+# async def convert_file(
+#     file: UploadFile = File(...)
+# ):
 async def convert_file(
-    file: UploadFile = File(...)
+    file: UploadFile = File(..., alias="files")
 ):
 
     allowed_extensions = {
